@@ -189,7 +189,13 @@ class App(BaseHTTPRequestHandler):
         body += '<nav class="nav" aria-label="Bölmələr">' + ''.join(
             f'<a href="#{anchor}">{label}</a>' for anchor, label in links[role]) + '</nav>' + notice
         if role == 'admin':
-            body += '<section id="companies"><h2>Şirkətlər</h2><ul>' + ''.join(f'<li>{esc(x["name"])}</li>' for x in companies) + '</ul>'
+            body += '<section id="companies"><h2>Şirkətlər və müştəri sayı</h2>'
+            counts = {r['company']: r['n'] for r in db.execute('SELECT company, COUNT(*) AS n FROM customers GROUP BY company')}
+            owners = db.execute("SELECT name, company FROM users WHERE role='owner' ORDER BY name").fetchall()
+            body += table(('Şirkət', 'Müştəri sayı', 'Şirkət sahibinin hesabı'), (
+                (esc(x['name']), str(counts.get(x['id'], 0)),
+                 esc(', '.join(o['name'] for o in owners if o['company'] == x['id']) or 'Hesab yaradılmayıb'))
+                for x in companies))
             body += self.form(session, 'company', '<label>Şirkətin adı<input name="name" required></label>', 'Şirkət əlavə et')
             body += '</section><section id="accounts"><h2>Giriş hesabı yarat</h2>'
             body += self.form(session, 'user', f'''<label>İstifadəçi adı<input name="name" required></label>
@@ -215,7 +221,9 @@ class App(BaseHTTPRequestHandler):
                     <label>Su sayı<input type="number" min="1" name="quantity" required></label>{driver_select(drivers)}''', 'Sifariş əlavə et')
             else:
                 body += '<p>Sifariş yaratmaq üçün şirkətin müştəri bazasını idarəçi idxal etməlidir.</p>'
-            body += '</section><section id="customers"><h2>Müştərilər</h2>'
+            body += f'</section><section id="customers"><h2>{esc(label)} · Müştərilər ({len(customers)})</h2>'
+            if not customers:
+                body += '<p>Bu şirkətin bazası boşdur. İdarəçi panelində şirkətə aid Excel idxalını yoxlayın.</p>'
             body += table(('Ad soyad', 'Telefon', 'Ünvan', 'Borc', 'Tara sayı', 'Konum', 'Qiymət'),
                           ([esc(row[x]) for x in ('name','phone','address','debt','containers','location','price')]
                            for row in customers))
