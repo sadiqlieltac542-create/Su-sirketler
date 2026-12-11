@@ -134,6 +134,15 @@ class App(BaseHTTPRequestHandler):
         label{{display:grid;gap:5px}}input,select,button{{font:inherit;padding:9px;border:1px solid #8298ab;border-radius:7px;max-width:100%}}
         button{{background:#075f82;color:white;border:0;cursor:pointer}}.scroll{{overflow:auto}}
         table{{width:100%;border-collapse:collapse;text-align:left}}td,th{{padding:9px;border-bottom:1px solid #dae4eb}}
+        section{{scroll-margin-top:16px}}.login{{max-width:420px;margin:24px auto;padding:24px}}
+        .login form{{display:grid;gap:16px}}.login input,.login button{{width:100%;min-height:48px}}
+        .login p{{color:#426178}}.hero{{background:#123853;color:white;border-radius:14px;padding:18px 20px}}
+        .hero h1{{margin:0;font-size:1.45rem}}.hero p{{margin:6px 0 0}}
+        .hero button{{background:white;color:#123853}}.nav{{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}}
+        .nav a{{display:block;padding:10px 12px;color:#075f82;background:white;border-radius:8px;text-decoration:none;font-weight:650}}
+        .delivery{{border:1px solid #dae4eb;border-radius:12px;padding:14px;margin:12px 0}}
+        .delivery h3{{margin:6px 0}}.delivery p{{margin:8px 0}}.delivery a{{color:#075f82}}
+        @media(max-width:600px){{main{{padding:14px}}section{{padding:16px}}section form label{{width:100%}}section form input:not([type=hidden]),section form select{{width:100%}}button{{min-height:44px}}}}
         </style><header>Su şirkətləri</header><main>{body}</main></html>'''
         self.send_response(status)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
@@ -159,25 +168,35 @@ class App(BaseHTTPRequestHandler):
     def show(self, db, session, message=''):
         notice = f'<p role="status">{esc(message)}</p>' if message else ''
         if not session:
-            return self.send(notice + '''<section><h1>Giriş</h1><form method="post" action="/login">
-                <label>İstifadəçi adı<input name="name" required autocomplete="username"></label>
-                <label>Şifrə<input name="password" type="password" required autocomplete="current-password"></label>
+            return self.send(notice + '''<section class="login"><h1>Proqrama giriş</h1>
+                <p>İstifadəçi adını və şifrəni daxil et.</p><form method="post" action="/login">
+                <label>İstifadəçi adı<input name="name" required autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next"></label>
+                <label>Şifrə<input name="password" type="password" required autocomplete="current-password" enterkeyhint="go"></label>
                 <button>Daxil ol</button></form></section>''')
         user = db.execute('SELECT * FROM users WHERE name=?', (session['name'],)).fetchone()
         role = user['role']
         drivers = db.execute("SELECT name FROM users WHERE role='driver' ORDER BY name").fetchall() if role != 'driver' else []
         companies = db.execute('SELECT * FROM companies ORDER BY id').fetchall()
         select = options(companies)
-        body = notice + f'<p>{esc(user["name"])}</p>' + self.form(session, 'logout', '', 'Çıxış')
+        role_titles = {'admin': 'İdarəçi paneli', 'owner': 'Şirkət paneli', 'driver': 'Sürücü paneli'}
+        links = {'admin': [('orders', 'Sifarişlər'), ('accounts', 'Giriş hesabları'),
+                           ('import', 'Excel idxalı'), ('companies', 'Şirkətlər')],
+                 'owner': [('orders', 'Sifarişlər'), ('new-order', 'Yeni sifariş'),
+                           ('customers', 'Müştərilər'), ('cash', 'Kassa')],
+                 'driver': [('orders', 'Mənim sifarişlərim')]}
+        body = f'<div class="hero"><h1>{role_titles[role]}</h1><p>{esc(user["name"])}</p>'
+        body += self.form(session, 'logout', '', 'Çıxış') + '</div>'
+        body += '<nav class="nav" aria-label="Bölmələr">' + ''.join(
+            f'<a href="#{anchor}">{label}</a>' for anchor, label in links[role]) + '</nav>' + notice
         if role == 'admin':
-            body += '<section><h2>Şirkətlər</h2><ul>' + ''.join(f'<li>{esc(x["name"])}</li>' for x in companies) + '</ul>'
+            body += '<section id="companies"><h2>Şirkətlər</h2><ul>' + ''.join(f'<li>{esc(x["name"])}</li>' for x in companies) + '</ul>'
             body += self.form(session, 'company', '<label>Şirkətin adı<input name="name" required></label>', 'Şirkət əlavə et')
-            body += '</section><section><h2>Giriş hesabı yarat</h2>'
+            body += '</section><section id="accounts"><h2>Giriş hesabı yarat</h2>'
             body += self.form(session, 'user', f'''<label>İstifadəçi adı<input name="name" required></label>
                 <label>Şifrə<input type="password" name="password" minlength="12" required></label>
                 <label>Rol<select name="role"><option value="owner">Şirkət sahibi</option><option value="driver">Sürücü</option></select></label>
                 <label>Sahibin şirkəti<select name="company">{select}</select></label>''', 'Hesab yarat')
-            body += '</section><section><h2>Müştəriləri Excel-dən yüklə</h2>'
+            body += '</section><section id="import"><h2>Müştəriləri Excel-dən yüklə</h2>'
             body += self.form(session, 'preview', f'''<label>Şirkət<select name="company">{select}</select></label>
                 <label>Excel faylı<input type="file" name="file" accept=".xlsx" required></label>''', 'Yoxla', True)
             if 'preview' in session:
@@ -190,14 +209,17 @@ class App(BaseHTTPRequestHandler):
             company = user['company']
             label = next(x['name'] for x in companies if x['id'] == company)
             customers = db.execute('SELECT * FROM customers WHERE company=? ORDER BY name', (company,)).fetchall()
-            body += f'<h1>{esc(label)}</h1><section><h2>Müştərilər</h2>'
-            body += table(('Ad soyad', 'Telefon', 'Ünvan', 'Borc', 'Tara sayı', 'Konum', 'Qiymət'),
-                          ([esc(row[x]) for x in ('name','phone','address','debt','containers','location','price')]
-                           for row in customers))
+            body += f'<section id="new-order"><h2>Yeni sifariş · {esc(label)}</h2>'
             if customers:
                 body += self.form(session, 'order', f'''<label>Müştəri<select name="customer">{options(customers)}</select></label>
                     <label>Su sayı<input type="number" min="1" name="quantity" required></label>{driver_select(drivers)}''', 'Sifariş əlavə et')
-            body += '</section><section><h2>Kassa və xərclər</h2>'
+            else:
+                body += '<p>Sifariş yaratmaq üçün şirkətin müştəri bazasını idarəçi idxal etməlidir.</p>'
+            body += '</section><section id="customers"><h2>Müştərilər</h2>'
+            body += table(('Ad soyad', 'Telefon', 'Ünvan', 'Borc', 'Tara sayı', 'Konum', 'Qiymət'),
+                          ([esc(row[x]) for x in ('name','phone','address','debt','containers','location','price')]
+                           for row in customers))
+            body += '</section><section id="cash"><h2>Kassa və xərclər</h2>'
             entries = db.execute('SELECT * FROM cash WHERE company=? ORDER BY id DESC', (company,)).fetchall()
             body += f'<p>Qalıq {sum(x["cents"] for x in entries)/100:.2f} AZN</p>'
             body += self.form(session, 'cash', '''<label>Açıqlama<input name="name" required></label>
@@ -217,11 +239,20 @@ class App(BaseHTTPRequestHandler):
         if role != 'driver':
             headings += ('Sürücü',)
         rows = []
+        cards = []
         for order in orders:
             order_id = f'<input type="hidden" name="id" value="{order["id"]}">'
             status = 'Çatdırılıb' if order['delivered'] else 'Gözləyir'
             if role == 'driver' and not order['delivered']:
                 status = self.form(session, 'deliver', order_id, 'Çatdırıldı')
+            if role == 'driver':
+                phone = str(order['phone'])
+                dial = ''.join(char for char in phone if char in '0123456789+')
+                contact = f'<a href="tel:{esc(dial)}">{esc(phone)}</a>' if dial else esc(phone)
+                cards.append(f'''<article class="delivery"><strong>{esc(order['brand'])}</strong>
+                    <h3>{esc(order['name'])} · {order['quantity']} su</h3>
+                    <p>{esc(order['address'])}</p><p>{contact}</p><div>{status}</div></article>''')
+                continue
             row = [esc(order[x]) for x in ('brand','name','phone','address','quantity')] + [status]
             if role != 'driver':
                 driver = esc(order['driver'] or 'Təyin edilməyib')
@@ -230,9 +261,12 @@ class App(BaseHTTPRequestHandler):
                 row.append(driver)
             rows.append(row)
         title = 'Mənim sifarişlərim' if role == 'driver' else 'Çatdırılma sifarişləri'
-        body += f'<section><h2>{title}</h2>'
-        body += table(headings, rows) if rows else '<p>Sifariş yoxdur.</p>'
-        body += '</section>'
+        orders_content = ''.join(cards) if role == 'driver' else (table(headings, rows) if rows else '')
+        orders_section = f'<section id="orders"><h2>{title}</h2>' + (orders_content or '<p>Sifariş yoxdur.</p>') + '</section>'
+        if role == 'admin':
+            body = body.replace('<section id="companies">', orders_section + '<section id="companies">', 1)
+        else:
+            body += orders_section
         self.send(body)
 
     @staticmethod
